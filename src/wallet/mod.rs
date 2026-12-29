@@ -2713,10 +2713,10 @@ impl Wallet {
     /// a transaction is dropped from the mempool due to low fees or conflicts with another
     /// transaction.
     ///
-    /// Only transactions that are currently unconfirmed and canonical are considered for eviction.
-    /// Transactions that are not relevant to the wallet are ignored. Note that an evicted
-    /// transaction can become canonical again if it is later observed on-chain or seen in the
-    /// mempool with a higher priority (e.g., due to a fee bump).
+    /// Only transactions that are currently unconfirmed are considered for eviction. Confirmed
+    /// transactions and transactions that are not relevant to the wallet are ignored. Note that an
+    /// evicted transaction can become canonical again if it is later observed on-chain or seen in
+    /// the mempool with a higher priority (e.g., due to a fee bump).
     ///
     /// ## Parameters
     ///
@@ -2745,7 +2745,7 @@ impl Wallet {
     /// [`start_sync_with_revealed_spks`]: Wallet::start_sync_with_revealed_spks
     pub fn apply_evicted_txs(&mut self, evicted_txs: impl IntoIterator<Item = (Txid, u64)>) {
         let chain = &self.chain;
-        let canon_txids: Vec<Txid> = self
+        let confirmed_txids: HashSet<Txid> = self
             .tx_graph
             .graph()
             .list_canonical_txs(
@@ -2753,13 +2753,14 @@ impl Wallet {
                 chain.tip().block_id(),
                 CanonicalizationParams::default(),
             )
+            .filter(|c| c.chain_position.is_confirmed())
             .map(|c| c.tx_node.txid)
             .collect();
 
         let changeset = self.tx_graph.batch_insert_relevant_evicted_at(
             evicted_txs
                 .into_iter()
-                .filter(|(txid, _)| canon_txids.contains(txid)),
+                .filter(|(txid, _)| !confirmed_txids.contains(txid)),
         );
 
         self.stage.merge(changeset.into());
